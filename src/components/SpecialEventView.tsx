@@ -15,6 +15,7 @@ import {
   extractHeadquarterCities,
   parseSpecialEventTravelMeta,
   parseVillageTravelMeta,
+  type SpecialEventStayMode,
 } from '../shared/travelMeta.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 
@@ -292,6 +293,7 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [startDate, setStartDate] = useState('2026-04-20');
   const [endDate, setEndDate] = useState('2026-04-20');
+  const [stayMode, setStayMode] = useState<SpecialEventStayMode>('residential');
   const [notes, setNotes] = useState('');
 
   // 1) कार्यक्रमाचा प्रकार (multi-select + इतर)
@@ -396,6 +398,7 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
     setEditingId(null);
     setStartDate('2026-04-20');
     setEndDate('2026-04-20');
+    setStayMode('residential');
     setSelectedEventTypes([SPECIAL_EVENT_TYPES[0]]);
     setOtherEventTypeEnabled(false);
     setOtherEventTypeText('');
@@ -421,6 +424,7 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
         : evStart;
     setStartDate(evStart);
     setEndDate(evEnd);
+    setStayMode(parsedMeta.stayMode || 'residential');
     setNotes(parsedMeta.cleanNotes);
     setOtherLocationOneWayKm(
       parsedMeta.oneWayDistanceKm !== null ? String(parsedMeta.oneWayDistanceKm) : ''
@@ -523,7 +527,8 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
       notes.trim(),
       parsedOneWayKm,
       endDate,
-      startDate
+      startDate,
+      stayMode
     );
 
     const payload = {
@@ -681,6 +686,64 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
             </span>
           </div>
 
+          {/* बहुदिवसीय कार्यक्रमासाठी निवासी / मुक्कामी विरुद्ध दररोज ये-जा पर्याय */}
+          {computedDays > 1 && (
+            <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-3 space-y-2">
+              <label className="block text-xs font-semibold text-slate-800">
+                बहुदिवसीय प्रवास / निवासाचा प्रकार <span className="text-red-600">*</span>
+              </label>
+              <div className="space-y-1.5">
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors ${
+                    stayMode === 'residential'
+                      ? 'border-teal-600 bg-white text-slate-900'
+                      : 'border-slate-200 bg-white/60 text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="specialEventStayMode"
+                    checked={stayMode === 'residential'}
+                    onChange={() => setStayMode('residential')}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-teal-700"
+                  />
+                  <div>
+                    <div className="font-semibold text-slate-900">
+                      निवासी / मुक्कामी कार्यक्रम (दररोज ये-जा नाही)
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                      पहिल्या दिवशी ({formatDateDDMMYYYY(startDate)}) फक्त जाण्याचे किमी, मधल्या दिवसांत &lsquo;मुक्काम&rsquo; (० किमी), आणि शेवटच्या दिवशी ({formatDateDDMMYYYY(endDate)}) परतीच्या प्रवासाचे किमी धरले जातील.
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors ${
+                    stayMode === 'daily'
+                      ? 'border-teal-600 bg-white text-slate-900'
+                      : 'border-slate-200 bg-white/60 text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="specialEventStayMode"
+                    checked={stayMode === 'daily'}
+                    onChange={() => setStayMode('daily')}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-teal-700"
+                  />
+                  <div>
+                    <div className="font-semibold text-slate-900">
+                      दररोज ये-जा (अनिवासी कार्यक्रम)
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                      कालावधीतील प्रत्येक दिवशी मुख्यालयाहून जाऊन-येऊन (दुहेरी) प्रवास किमी धरले जातील.
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </div>
+          )}
+
           {/* 1) कार्यक्रमाचा प्रकार — Multi-select + इतर */}
           <MultiSelectWithOther
             label="कार्यक्रमाचा प्रकार"
@@ -742,7 +805,9 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                         Number.isFinite(Number(otherLocationOneWayKm)) &&
                         Number(otherLocationOneWayKm) > 0 && (
                           <strong className="ml-1.5 text-teal-800">
-                            → दैनंदिनीत जाऊन-येऊन एकूण: {Math.round(Number(otherLocationOneWayKm) * 2 * 10) / 10} किमी
+                            {computedDays > 1 && stayMode === 'residential'
+                              ? `→ निवासी कार्यक्रम: पहिला दिवस जाणे ${Number(otherLocationOneWayKm)} किमी + शेवटचा दिवस येणे ${Number(otherLocationOneWayKm)} किमी (एकूण: ${Math.round(Number(otherLocationOneWayKm) * 2 * 10) / 10} किमी)`
+                              : `→ दैनंदिनीत दररोज जाऊन-येऊन: ${Math.round(Number(otherLocationOneWayKm) * 2 * 10) / 10} किमी`}
                           </strong>
                         )}
                     </span>
@@ -836,7 +901,7 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="px-4 py-3 w-12">अ.क्र.</th>
-                    <th className="px-4 py-3 w-48">दिनांक (पासून – पर्यंत)</th>
+                    <th className="px-4 py-3 w-52">दिनांक (पासून – पर्यंत)</th>
                     <th className="px-4 py-3">कोठे (गावे / ठिकाण)</th>
                     <th className="px-4 py-3">कामाचे स्वरूप व प्रकार</th>
                     <th className="px-4 py-3 text-right w-24">कृती</th>
@@ -848,11 +913,13 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                     const evStart = String(ev.date || '').slice(0, 10);
                     const evEnd = getEventEndDate(ev);
                     const evDays = Math.max(1, calculateInclusiveDays(evStart, evEnd));
+                    const isMultiDay = evEnd > evStart;
+                    const isResidential = isMultiDay && evMeta.stayMode === 'residential';
                     return (
                       <tr key={`${ev.id}-${ev.date}-${idx}`} className="hover:bg-slate-50">
                         <td className="px-4 py-3 font-mono-num text-xs text-slate-500">{idx + 1}</td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          {evStart === evEnd ? (
+                          {!isMultiDay ? (
                             <div>
                               <span className="font-mono-num font-medium text-slate-900">
                                 {formatDateDDMMYYYY(evStart)}
@@ -867,7 +934,8 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                                 {formatDateDDMMYYYY(evStart)} ते {formatDateDDMMYYYY(evEnd)}
                               </div>
                               <div className="mt-0.5 text-xs text-teal-800 font-medium">
-                                एकूण <span className="font-mono-num">{evDays}</span> दिवस ({getDayLabel(evStart)} ते {getDayLabel(evEnd)})
+                                एकूण <span className="font-mono-num">{evDays}</span> दिवस ·{' '}
+                                {isResidential ? 'निवासी / मुक्कामी' : 'दररोज ये-जा'}
                               </div>
                             </div>
                           )}
@@ -876,7 +944,9 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                           <div className="font-medium text-slate-900">{ev.location}</div>
                           {evMeta.oneWayDistanceKm !== null && evMeta.oneWayDistanceKm > 0 && (
                             <div className="mt-0.5 text-xs font-mono-num text-teal-700">
-                              एकमार्ग: {evMeta.oneWayDistanceKm} किमी (एकूण: {Math.round(evMeta.oneWayDistanceKm * 2 * 10) / 10} किमी)
+                              {isResidential
+                                ? `एकमार्ग: ${evMeta.oneWayDistanceKm} किमी (निवासी एकूण जाणे+येणे: ${Math.round(evMeta.oneWayDistanceKm * 2 * 10) / 10} किमी)`
+                                : `एकमार्ग: ${evMeta.oneWayDistanceKm} किमी (दररोज जाऊन-येऊन: ${Math.round(evMeta.oneWayDistanceKm * 2 * 10) / 10} किमी)`}
                             </div>
                           )}
                         </td>

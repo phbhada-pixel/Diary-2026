@@ -27,7 +27,11 @@ import {
   isMeetingRuleRecord,
   parseMeetingRuleFromSpecialEvent,
 } from './meetingRules.ts';
-import { extractHeadquarterCities, parseSpecialEventTravelMeta } from './travelMeta.ts';
+import {
+  encodeSpecialEventNotesWithTravelMeta,
+  extractHeadquarterCities,
+  parseSpecialEventTravelMeta,
+} from './travelMeta.ts';
 
 interface GenerateDiaryInput {
   year: number;
@@ -395,12 +399,35 @@ export function generateMonthlyDiary(input: GenerateDiaryInput): MonthlyDiaryDoc
           : specialEvent.eventType === 'तालुकास्तरीय बैठक'
           ? 'taluka_meeting'
           : 'special_event';
+
+      const evStart = String(specialEvent.date || '').trim().slice(0, 10);
+      const evMeta = parseSpecialEventTravelMeta(specialEvent.notes || '');
+      const evEnd =
+        evMeta.endDate && /^\d{4}-\d{2}-\d{2}$/.test(evMeta.endDate) && evMeta.endDate >= evStart
+          ? evMeta.endDate
+          : evStart;
+      const isMultiDayResidential = evEnd > evStart && evMeta.stayMode === 'residential';
+
+      const normalizedNotes = encodeSpecialEventNotesWithTravelMeta(
+        evMeta.cleanNotes,
+        evMeta.oneWayDistanceKm,
+        evEnd,
+        evStart,
+        evMeta.stayMode
+      );
+
+      // For residential multi-day events:
+      // - First day: fromPlace = headquarters ('भादा') -> toPlace = event location
+      // - Middle & last days: employee is already at the residential location
+      const resolvedFromPlace =
+        isMultiDayResidential && isoDate > evStart ? specialEvent.location : fromPlace;
+
       entries[idx] = {
         serialNo: day,
         date: isoDate,
         dayOfWeek: dow,
         dayNameMarathi,
-        fromPlace,
+        fromPlace: resolvedFromPlace,
         toPlace: specialEvent.location,
         workDescription: `${specialEvent.workDescription}${specialEvent.eventType && !specialEvent.workDescription.includes(specialEvent.eventType) ? ` (${specialEvent.eventType})` : ''}`,
         entryType: evEntryType,
@@ -408,7 +435,7 @@ export function generateMonthlyDiary(input: GenerateDiaryInput): MonthlyDiaryDoc
         adjustedDate: null,
         sourceId: specialEvent.id,
         isManualEdit: false,
-        notes: specialEvent.notes || '',
+        notes: normalizedNotes,
       };
 
       if (dayHolidays && dayHolidays.length > 0) {

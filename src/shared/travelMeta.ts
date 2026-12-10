@@ -2,6 +2,8 @@ import type { MonthlyDiaryEntry, VillageMaster } from './types.ts';
 
 export type VillageHqRole = 'village' | 'taluka_hq' | 'district_hq';
 
+export type SpecialEventStayMode = 'residential' | 'daily';
+
 export const DEFAULT_TRAVEL_MODE = 'बस';
 
 export const TRAVEL_MODE_OPTIONS = [
@@ -10,6 +12,7 @@ export const TRAVEL_MODE_OPTIONS = [
   'शासकीय वाहन',
   'खाजगी वाहन',
   'पायी',
+  'मुक्काम',
   '—',
 ] as const;
 
@@ -20,6 +23,9 @@ const DIST_TAG_RE = /\s*\[DIST_KM:([0-9]+(?:\.[0-9]+)?)\]\s*/gi;
 const HQ_ROLE_TAG_RE = /\s*\[HQ_ROLE:(taluka_hq|district_hq)\]\s*/gi;
 const ENTRY_MODE_TAG_RE = /\s*\[MODE:([^\]]+)\]\s*/gi;
 const ENTRY_KM_TAG_RE = /\s*\[KM:([0-9]+(?:\.[0-9]+)?)\]\s*/gi;
+const START_DATE_TAG_RE = /\s*\[START_DATE:(\d{4}-\d{2}-\d{2})\]\s*/gi;
+const END_DATE_TAG_RE = /\s*\[END_DATE:(\d{4}-\d{2}-\d{2})\]\s*/gi;
+const STAY_MODE_TAG_RE = /\s*\[STAY:(RESIDENTIAL|DAILY)\]\s*/gi;
 
 export interface ParsedVillageTravelMeta {
   distanceKm: number | null;
@@ -154,14 +160,14 @@ function normalizeMarathiPlaceKey(text: string): string {
     .trim();
 }
 
-const END_DATE_TAG_RE = /\s*\[END_DATE:(\d{4}-\d{2}-\d{2})\]\s*/gi;
-
 export function stripEntryTravelTags(rawNotes: string): string {
   return (rawNotes || '')
     .replace(ENTRY_MODE_TAG_RE, ' ')
     .replace(ENTRY_KM_TAG_RE, ' ')
     .replace(DIST_TAG_RE, ' ')
+    .replace(START_DATE_TAG_RE, ' ')
     .replace(END_DATE_TAG_RE, ' ')
+    .replace(STAY_MODE_TAG_RE, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
@@ -191,18 +197,22 @@ export function encodeDetailedWorkNotes(notesList: string[]): string {
 
 export interface ParsedSpecialEventTravelMeta {
   oneWayDistanceKm: number | null;
+  startDate: string | null;
   endDate: string | null;
+  stayMode: SpecialEventStayMode;
   cleanNotes: string;
 }
 
 /**
- * Extracts optional one-way distance in km ([DIST_KM:x]) and optional end date ([END_DATE:YYYY-MM-DD])
- * stored inside SpecialEventMaster.notes without requiring spreadsheet schema changes.
+ * Extracts optional one-way distance in km ([DIST_KM:x]), start/end dates ([START_DATE:...], [END_DATE:...]),
+ * and stay mode ([STAY:RESIDENTIAL|DAILY]) stored inside SpecialEventMaster.notes.
  */
 export function parseSpecialEventTravelMeta(rawNotes: string): ParsedSpecialEventTravelMeta {
   const raw = rawNotes || '';
   let oneWayDistanceKm: number | null = null;
+  let startDate: string | null = null;
   let endDate: string | null = null;
+  let stayMode: SpecialEventStayMode = 'residential';
 
   const distMatch = /\[DIST_KM:([0-9]+(?:\.[0-9]+)?)\]/i.exec(raw);
   if (distMatch) {
@@ -220,31 +230,46 @@ export function parseSpecialEventTravelMeta(rawNotes: string): ParsedSpecialEven
     }
   }
 
+  const startDateMatch = /\[START_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(raw);
+  if (startDateMatch) {
+    startDate = startDateMatch[1];
+  }
+
   const endDateMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(raw);
   if (endDateMatch) {
     endDate = endDateMatch[1];
   }
 
+  const stayMatch = /\[STAY:(RESIDENTIAL|DAILY)\]/i.exec(raw);
+  if (stayMatch) {
+    stayMode = stayMatch[1].toUpperCase() === 'DAILY' ? 'daily' : 'residential';
+  }
+
   const cleanNotes = raw
     .replace(DIST_TAG_RE, ' ')
     .replace(ENTRY_KM_TAG_RE, ' ')
+    .replace(START_DATE_TAG_RE, ' ')
     .replace(END_DATE_TAG_RE, ' ')
+    .replace(STAY_MODE_TAG_RE, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  return { oneWayDistanceKm, endDate, cleanNotes };
+  return { oneWayDistanceKm, startDate, endDate, stayMode, cleanNotes };
 }
 
 export function encodeSpecialEventNotesWithTravelMeta(
   cleanNotes: string,
   oneWayDistanceKm: number | null | undefined,
   endDate?: string | null,
-  startDate?: string | null
+  startDate?: string | null,
+  stayMode: SpecialEventStayMode = 'residential'
 ): string {
   const base = (cleanNotes || '')
     .replace(DIST_TAG_RE, ' ')
     .replace(ENTRY_KM_TAG_RE, ' ')
+    .replace(START_DATE_TAG_RE, ' ')
     .replace(END_DATE_TAG_RE, ' ')
+    .replace(STAY_MODE_TAG_RE, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
@@ -252,7 +277,11 @@ export function encodeSpecialEventNotesWithTravelMeta(
   const trimmedEnd = (endDate || '').trim();
   const trimmedStart = (startDate || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedEnd) && (!trimmedStart || trimmedEnd > trimmedStart)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedStart)) {
+      tags.push(`[START_DATE:${trimmedStart}]`);
+    }
     tags.push(`[END_DATE:${trimmedEnd}]`);
+    tags.push(`[STAY:${stayMode === 'daily' ? 'DAILY' : 'RESIDENTIAL'}]`);
   }
 
   if (
@@ -290,7 +319,7 @@ export function encodeEntryTravelOverrideInNotes(
 
 export interface ResolvedEntryTravel {
   travelMode: string;
-  /** Round-trip distance in km (जाणे-येणे = 2 × one-way km from PHC) */
+  /** Total distance in km for that day (2×one-way for daily commute, 1×one-way on first/last day of residential multi-day, 0 on middle stay days) */
   distanceKm: number;
   /** One-way distance in km from PHC (if matched) */
   oneWayKm: number | null;
@@ -308,9 +337,9 @@ function isHeadquartersOrNonTravelPlace(place: string): boolean {
 }
 
 /**
- * Resolves the travel mode (default "बस" for outstation visits) and round-trip kilometers
- * for any Monthly Diary row using Village distances + Taluka HQ + District HQ distances
- * + any one-way distance ([DIST_KM:x]) recorded on a Special Event for a newly added village.
+ * Resolves the travel mode (default "बस" for outstation visits, "मुक्काम" for middle days of residential multi-day events)
+ * and kilometers for any Monthly Diary row using Village distances + Taluka HQ + District HQ distances
+ * + any one-way distance ([DIST_KM:x]) recorded on a Special Event.
  */
 export function resolveDiaryEntryTravel(
   entry: MonthlyDiaryEntry,
@@ -321,12 +350,21 @@ export function resolveDiaryEntryTravel(
   const modeMatch = /\[MODE:([^\]]+)\]/i.exec(rawNotes);
   const kmMatch = /\[KM:([0-9]+(?:\.[0-9]+)?)\]/i.exec(rawNotes);
   const distOneWayMatch = /\[DIST_KM:([0-9]+(?:\.[0-9]+)?)\]/i.exec(rawNotes);
+  const startDateMatch = /\[START_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(rawNotes);
+  const endDateMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(rawNotes);
+  const stayMatch = /\[STAY:(RESIDENTIAL|DAILY)\]/i.exec(rawNotes);
+
   const manualMode = modeMatch ? modeMatch[1].trim() : null;
   const manualKm = kmMatch && Number.isFinite(Number(kmMatch[1])) ? Number(kmMatch[1]) : null;
   const customOneWayKm =
     distOneWayMatch && Number.isFinite(Number(distOneWayMatch[1]))
       ? Number(distOneWayMatch[1])
       : null;
+
+  const eventStartDate = startDateMatch ? startDateMatch[1] : null;
+  const eventEndDate = endDateMatch ? endDateMatch[1] : null;
+  const eventStayMode: SpecialEventStayMode =
+    stayMatch && stayMatch[1].toUpperCase() === 'DAILY' ? 'daily' : 'residential';
 
   const isNonTravelType =
     entry.entryType === 'sunday' ||
@@ -409,13 +447,37 @@ export function resolveDiaryEntryTravel(
     }
   }
 
-  const autoRoundTripKm =
+  const oneWayVal =
     matchedOneWayKm !== null && matchedOneWayKm > 0
-      ? Math.round(matchedOneWayKm * 2 * 10) / 10
+      ? Math.round(matchedOneWayKm * 10) / 10
       : 0;
 
-  const finalKm = manualKm !== null ? manualKm : autoRoundTripKm;
-  const finalMode = manualMode !== null ? manualMode : isOutstation ? DEFAULT_TRAVEL_MODE : '—';
+  // Check if this entry belongs to a multi-day residential (निवासी / मुक्कामी) special event
+  const isResidentialMultiDay =
+    Boolean(eventStartDate && eventEndDate && eventEndDate > eventStartDate) &&
+    eventStayMode === 'residential';
+
+  let autoKm = Math.round(oneWayVal * 2 * 10) / 10;
+  let autoMode = isOutstation ? DEFAULT_TRAVEL_MODE : '—';
+
+  if (isResidentialMultiDay && eventStartDate && eventEndDate) {
+    if (entry.date === eventStartDate) {
+      // First day: only outward travel (जाणे = 1 × one-way km)
+      autoKm = oneWayVal;
+      autoMode = isOutstation ? DEFAULT_TRAVEL_MODE : '—';
+    } else if (entry.date === eventEndDate) {
+      // Last day: only return travel (परतीचा प्रवास / येणे = 1 × one-way km)
+      autoKm = oneWayVal;
+      autoMode = isOutstation ? DEFAULT_TRAVEL_MODE : '—';
+    } else if (entry.date > eventStartDate && entry.date < eventEndDate) {
+      // Intermediate residential stay days: no daily commuting (0 km, मुक्काम)
+      autoKm = 0;
+      autoMode = 'मुक्काम';
+    }
+  }
+
+  const finalKm = manualKm !== null ? manualKm : autoKm;
+  const finalMode = manualMode !== null ? manualMode : autoMode;
 
   return {
     travelMode: finalMode,
