@@ -523,6 +523,12 @@ export const staticAppsScriptApi = {
     const workLogIso = isWorkLog
       ? String(payload.date).slice('WORK_LOG_'.length).split('__')[0].slice(0, 10)
       : '';
+    const endMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(payload.notes || '');
+    const endDate = endMatch && endMatch[1] > payload.date ? endMatch[1] : payload.date;
+    const dateRangeLabel =
+      endDate > payload.date
+        ? `${formatDateDDMMYYYY(payload.date)} ते ${formatDateDDMMYYYY(endDate)}`
+        : formatDateDDMMYYYY(payload.date);
     return callAppsScriptDirect<SpecialEventMaster>('addRecord', {
       sheetName: 'Special_Event_Master',
       record: payload,
@@ -530,7 +536,7 @@ export const staticAppsScriptApi = {
         ? `सविस्तर कामाचा वृत्तांत जोडला: दि. ${formatDateDDMMYYYY(workLogIso)} — ${payload.location.trim()}`
         : isMeetingRule
         ? `${payload.eventType || 'बैठक'} जोडली (सेटिंग्ज): ${payload.location.trim()} — ${payload.workDescription.trim()}`
-        : `विशेष कार्यक्रम जोडला: ${formatDateDDMMYYYY(payload.date)} — ${payload.location.trim()}`,
+        : `विशेष कार्यक्रम जोडला: ${dateRangeLabel} — ${payload.location.trim()}`,
     });
   },
   updateSpecialEvent: (
@@ -542,6 +548,12 @@ export const staticAppsScriptApi = {
     const workLogIso = isWorkLog
       ? String(payload.date).slice('WORK_LOG_'.length).split('__')[0].slice(0, 10)
       : '';
+    const endMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(payload.notes || '');
+    const endDate = endMatch && endMatch[1] > payload.date ? endMatch[1] : payload.date;
+    const dateRangeLabel =
+      endDate > payload.date
+        ? `${formatDateDDMMYYYY(payload.date)} ते ${formatDateDDMMYYYY(endDate)}`
+        : formatDateDDMMYYYY(payload.date);
     return callAppsScriptDirect<SpecialEventMaster>('updateRecord', {
       sheetName: 'Special_Event_Master',
       uniqueId: id,
@@ -550,7 +562,7 @@ export const staticAppsScriptApi = {
         ? `सविस्तर कामाचा वृत्तांत अद्ययावत केला: दि. ${formatDateDDMMYYYY(workLogIso)} — ${payload.location.trim()}`
         : isMeetingRule
         ? `${payload.eventType || 'बैठक'} बदलली (सेटिंग्ज): ${payload.location.trim()} — ${payload.workDescription.trim()}`
-        : `विशेष कार्यक्रम बदलला: ${formatDateDDMMYYYY(payload.date)} — ${payload.location.trim()}`,
+        : `विशेष कार्यक्रम बदलला: ${dateRangeLabel} — ${payload.location.trim()}`,
     });
   },
   deleteSpecialEvent: (id: string) =>

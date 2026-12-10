@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { SpecialEventMaster, VillageMaster } from '../shared/types.ts';
 import {
+  calculateInclusiveDays,
   formatDateDDMMYYYY,
   MARATHI_DAYS_BY_INDEX,
   SPECIAL_EVENT_TYPES,
@@ -289,7 +290,8 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
   onCreateVillage,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [date, setDate] = useState('2026-04-20');
+  const [startDate, setStartDate] = useState('2026-04-20');
+  const [endDate, setEndDate] = useState('2026-04-20');
   const [notes, setNotes] = useState('');
 
   // 1) कार्यक्रमाचा प्रकार (multi-select + इतर)
@@ -317,6 +319,23 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
     () => events.filter((ev) => !isMeetingRuleRecord(ev)),
     [events]
   );
+
+  const computedDays = useMemo(
+    () => calculateInclusiveDays(startDate, endDate),
+    [startDate, endDate]
+  );
+
+  const totalSpecialEventDaysAll = useMemo(() => {
+    return visibleEvents.reduce((sum, ev) => {
+      const meta = parseSpecialEventTravelMeta(ev.notes || '');
+      const evStart = String(ev.date || '').slice(0, 10);
+      const evEnd =
+        meta.endDate && /^\d{4}-\d{2}-\d{2}$/.test(meta.endDate) && meta.endDate >= evStart
+          ? meta.endDate
+          : evStart;
+      return sum + Math.max(1, calculateInclusiveDays(evStart, evEnd));
+    }, 0);
+  }, [visibleEvents]);
 
   const villageOptions: MultiOptionItem[] = useMemo(() => {
     const { talukaHq, districtHq, regularVillages } = extractHeadquarterCities(villages);
@@ -366,9 +385,17 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
     []
   );
 
+  const handleStartDateChange = (nextStart: string) => {
+    setStartDate((prevStart) => {
+      setEndDate((prevEnd) => (prevEnd === prevStart || prevEnd < nextStart ? nextStart : prevEnd));
+      return nextStart;
+    });
+  };
+
   const resetForm = () => {
     setEditingId(null);
-    setDate('2026-04-20');
+    setStartDate('2026-04-20');
+    setEndDate('2026-04-20');
     setSelectedEventTypes([SPECIAL_EVENT_TYPES[0]]);
     setOtherEventTypeEnabled(false);
     setOtherEventTypeText('');
@@ -386,8 +413,14 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
 
   const handleEdit = (ev: SpecialEventMaster) => {
     setEditingId(ev.id);
-    setDate(ev.date);
+    const evStart = String(ev.date || '').slice(0, 10);
     const parsedMeta = parseSpecialEventTravelMeta(ev.notes || '');
+    const evEnd =
+      parsedMeta.endDate && /^\d{4}-\d{2}-\d{2}$/.test(parsedMeta.endDate) && parsedMeta.endDate >= evStart
+        ? parsedMeta.endDate
+        : evStart;
+    setStartDate(evStart);
+    setEndDate(evEnd);
     setNotes(parsedMeta.cleanNotes);
     setOtherLocationOneWayKm(
       parsedMeta.oneWayDistanceKm !== null ? String(parsedMeta.oneWayDistanceKm) : ''
@@ -433,8 +466,12 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
       otherWorkText
     );
 
-    if (!date) {
-      setValidationError('कृपया दिनांक निवडा.');
+    if (!startDate || !endDate) {
+      setValidationError('कृपया सुरुवातीचा व समाप्तीचा दिनांक निवडा.');
+      return;
+    }
+    if (endDate < startDate || computedDays <= 0) {
+      setValidationError('समाप्तीचा दिनांक (पर्यंत) हा सुरुवातीच्या दिनांकाच्या (पासून) आधीचा नसावा.');
       return;
     }
     if (!finalEventType) {
@@ -450,6 +487,27 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
       return;
     }
 
+    // Check if the chosen date range overlaps with another already-saved special event
+    for (const existingEv of visibleEvents) {
+      if (editingId && existingEv.id === editingId) continue;
+      const exStart = String(existingEv.date || '').slice(0, 10);
+      const exMeta = parseSpecialEventTravelMeta(existingEv.notes || '');
+      const exEnd =
+        exMeta.endDate && /^\d{4}-\d{2}-\d{2}$/.test(exMeta.endDate) && exMeta.endDate >= exStart
+          ? exMeta.endDate
+          : exStart;
+      if (startDate <= exEnd && endDate >= exStart) {
+        const rangeLabel =
+          exStart === exEnd
+            ? formatDateDDMMYYYY(exStart)
+            : `${formatDateDDMMYYYY(exStart)} ते ${formatDateDDMMYYYY(exEnd)}`;
+        setValidationError(
+          `निवडलेल्या कालावधीत (${rangeLabel}) आधीच "${existingEv.location}" येथील विशेष कार्यक्रम नोंदवलेला आहे.`
+        );
+        return;
+      }
+    }
+
     let parsedOneWayKm: number | null = null;
     const rawKmTrimmed = otherLocationOneWayKm.trim();
     if (otherLocationEnabled && rawKmTrimmed !== '') {
@@ -461,10 +519,15 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
       parsedOneWayKm = num;
     }
 
-    const encodedNotes = encodeSpecialEventNotesWithTravelMeta(notes.trim(), parsedOneWayKm);
+    const encodedNotes = encodeSpecialEventNotesWithTravelMeta(
+      notes.trim(),
+      parsedOneWayKm,
+      endDate,
+      startDate
+    );
 
     const payload = {
-      date,
+      date: startDate,
       eventType: finalEventType,
       location: finalLocation,
       workDescription: finalWorkDescription,
@@ -519,13 +582,27 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
     return Number.isNaN(d.getTime()) ? '' : MARATHI_DAYS_BY_INDEX[d.getDay()];
   };
 
+  const getEventEndDate = (ev: SpecialEventMaster) => {
+    const evStart = String(ev.date || '').slice(0, 10);
+    const meta = parseSpecialEventTravelMeta(ev.notes || '');
+    return meta.endDate && /^\d{4}-\d{2}-\d{2}$/.test(meta.endDate) && meta.endDate >= evStart
+      ? meta.endDate
+      : evStart;
+  };
+
   return (
     <div className="space-y-6">
-      <div className="border-b border-slate-200 pb-4">
-        <h1 className="text-2xl font-bold text-slate-900">विशेष कार्यक्रम व्यवस्थापन</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          आरोग्य अभियान, विशेष लसीकरण सत्र, वरिष्ठ अधिकाऱ्यांची भेट, जिल्हा/तालुका बैठक किंवा प्रशिक्षण कार्यक्रम येथे नोंदवा. नवीन गाव जोडताना त्या गावाचे प्रा. आ. केंद्रापासूनचे एका वेळचे (One-Way) किमी अंतर प्रविष्ट करता येते.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">विशेष कार्यक्रम व्यवस्थापन</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            एक दिवसाचा किंवा अनेक दिवसांचा (दिनांक पासून – पर्यंत) आरोग्य अभियान, विशेष लसीकरण सत्र, वरिष्ठ अधिकाऱ्यांची भेट, जिल्हा/तालुका बैठक किंवा प्रशिक्षण कार्यक्रम येथे नोंदवा.
+          </p>
+        </div>
+        <div className="text-sm text-slate-600">
+          एकूण विशेष कार्यक्रम दिवस:{' '}
+          <span className="font-mono-num font-bold text-teal-700">{totalSpecialEventDaysAll}</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -554,20 +631,54 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
             </div>
           )}
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700">
-              दिनांक <span className="text-red-600">*</span>
-            </label>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num focus:border-teal-600 focus:outline-none"
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              निवडलेला दिनांक: {formatDateDDMMYYYY(date)} ({getDayLabel(date)})
-            </p>
+          {/* दिनांक पासून – दिनांक पर्यंत */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
+                दिनांक पासून <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={startDate}
+                onChange={(e) => handleStartDateChange(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
+                दिनांक पर्यंत <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                min={startDate}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 flex items-center justify-between gap-2">
+            <span>
+              कालावधी:{' '}
+              {startDate === endDate ? (
+                <>
+                  <span className="font-mono-num font-medium">{formatDateDDMMYYYY(startDate)}</span>{' '}
+                  <span className="text-slate-500">({getDayLabel(startDate)})</span>
+                </>
+              ) : (
+                <>
+                  <span className="font-mono-num font-medium">{formatDateDDMMYYYY(startDate)}</span> ते{' '}
+                  <span className="font-mono-num font-medium">{formatDateDDMMYYYY(endDate)}</span>
+                </>
+              )}
+            </span>
+            <span className="font-mono-num font-bold text-teal-800 whitespace-nowrap">
+              एकूण {computedDays} दिवस
+            </span>
           </div>
 
           {/* 1) कार्यक्रमाचा प्रकार — Multi-select + इतर */}
@@ -686,7 +797,7 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || computedDays <= 0}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
@@ -725,7 +836,7 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="px-4 py-3 w-12">अ.क्र.</th>
-                    <th className="px-4 py-3 w-40">दिनांक</th>
+                    <th className="px-4 py-3 w-48">दिनांक (पासून – पर्यंत)</th>
                     <th className="px-4 py-3">कोठे (गावे / ठिकाण)</th>
                     <th className="px-4 py-3">कामाचे स्वरूप व प्रकार</th>
                     <th className="px-4 py-3 text-right w-24">कृती</th>
@@ -734,14 +845,32 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {visibleEvents.map((ev, idx) => {
                     const evMeta = parseSpecialEventTravelMeta(ev.notes || '');
+                    const evStart = String(ev.date || '').slice(0, 10);
+                    const evEnd = getEventEndDate(ev);
+                    const evDays = Math.max(1, calculateInclusiveDays(evStart, evEnd));
                     return (
                       <tr key={`${ev.id}-${ev.date}-${idx}`} className="hover:bg-slate-50">
                         <td className="px-4 py-3 font-mono-num text-xs text-slate-500">{idx + 1}</td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className="font-mono-num font-medium text-slate-900">
-                            {formatDateDDMMYYYY(ev.date)}
-                          </span>
-                          <span className="ml-1.5 text-xs text-slate-500">({getDayLabel(ev.date)})</span>
+                          {evStart === evEnd ? (
+                            <div>
+                              <span className="font-mono-num font-medium text-slate-900">
+                                {formatDateDDMMYYYY(evStart)}
+                              </span>
+                              <span className="ml-1.5 text-xs text-slate-500">
+                                ({getDayLabel(evStart)})
+                              </span>
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="font-mono-num font-medium text-slate-900">
+                                {formatDateDDMMYYYY(evStart)} ते {formatDateDDMMYYYY(evEnd)}
+                              </div>
+                              <div className="mt-0.5 text-xs text-teal-800 font-medium">
+                                एकूण <span className="font-mono-num">{evDays}</span> दिवस ({getDayLabel(evStart)} ते {getDayLabel(evEnd)})
+                              </div>
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-900">{ev.location}</div>
@@ -794,7 +923,15 @@ export const SpecialEventView: React.FC<SpecialEventViewProps> = ({
         title="विशेष कार्यक्रम हटवायचा का?"
         description={
           deleteTarget
-            ? `दिनांक ${formatDateDDMMYYYY(deleteTarget.date)} (${deleteTarget.location}) हा विशेष कार्यक्रम हटवला जाईल.`
+            ? (() => {
+                const s = String(deleteTarget.date || '').slice(0, 10);
+                const e = getEventEndDate(deleteTarget);
+                const dateLabel =
+                  s === e
+                    ? `दिनांक ${formatDateDDMMYYYY(s)}`
+                    : `दिनांक ${formatDateDDMMYYYY(s)} ते ${formatDateDDMMYYYY(e)}`;
+                return `${dateLabel} (${deleteTarget.location}) हा विशेष कार्यक्रम हटवला जाईल.`;
+              })()
             : ''
         }
         confirmLabel="होय, हटवा"

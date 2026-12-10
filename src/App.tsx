@@ -408,6 +408,7 @@ export default function App() {
           {activeSection === 'dashboard' && (
             <DashboardView
               employee={data.employee}
+              settings={data.settings}
               villages={data.villages}
               subcenters={data.subcenters}
               weeklySchedules={data.weeklySchedules}

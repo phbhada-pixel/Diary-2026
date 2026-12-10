@@ -626,12 +626,18 @@ async function startServer() {
       const workLogIso = isWorkLog
         ? String(date).slice('WORK_LOG_'.length).split('__')[0].slice(0, 10)
         : '';
+      const endMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(notes || '');
+      const endDate = endMatch && endMatch[1] > date ? endMatch[1] : date;
+      const dateRangeLabel =
+        endDate > date
+          ? `${formatDateDDMMYYYY(date)} ते ${formatDateDDMMYYYY(endDate)}`
+          : formatDateDDMMYYYY(date);
       const label = eventType || 'इतर विशेष शासकीय कार्यक्रम';
       const historySummary = isWorkLog
         ? `सविस्तर कामाचा वृत्तांत जोडला: दि. ${formatDateDDMMYYYY(workLogIso)} — ${location.trim()}`
         : isMeetingRule
         ? `${label} जोडली (सेटिंग्ज): ${location.trim()} — ${workDescription.trim()}`
-        : `विशेष कार्यक्रम जोडला: ${formatDateDDMMYYYY(date)} — ${location.trim()}`;
+        : `विशेष कार्यक्रम जोडला: ${dateRangeLabel} — ${location.trim()}`;
       const created = await createSpecialEvent(
         {
           date,
@@ -659,12 +665,18 @@ async function startServer() {
       const workLogIso = isWorkLog
         ? String(date).slice('WORK_LOG_'.length).split('__')[0].slice(0, 10)
         : '';
+      const endMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(notes || '');
+      const endDate = endMatch && endMatch[1] > date ? endMatch[1] : date;
+      const dateRangeLabel =
+        endDate > date
+          ? `${formatDateDDMMYYYY(date)} ते ${formatDateDDMMYYYY(endDate)}`
+          : formatDateDDMMYYYY(date);
       const label = eventType || 'इतर विशेष शासकीय कार्यक्रम';
       const historySummary = isWorkLog
         ? `सविस्तर कामाचा वृत्तांत अद्ययावत केला: दि. ${formatDateDDMMYYYY(workLogIso)} — ${location.trim()}`
         : isMeetingRule
         ? `${label} बदलली (सेटिंग्ज): ${location.trim()} — ${workDescription.trim()}`
-        : `विशेष कार्यक्रम बदलला: ${formatDateDDMMYYYY(date)} — ${location.trim()}`;
+        : `विशेष कार्यक्रम बदलला: ${dateRangeLabel} — ${location.trim()}`;
       const updated = await updateSpecialEvent(
         req.params.id,
         {

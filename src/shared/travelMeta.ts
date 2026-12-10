@@ -154,11 +154,14 @@ function normalizeMarathiPlaceKey(text: string): string {
     .trim();
 }
 
+const END_DATE_TAG_RE = /\s*\[END_DATE:(\d{4}-\d{2}-\d{2})\]\s*/gi;
+
 export function stripEntryTravelTags(rawNotes: string): string {
   return (rawNotes || '')
     .replace(ENTRY_MODE_TAG_RE, ' ')
     .replace(ENTRY_KM_TAG_RE, ' ')
     .replace(DIST_TAG_RE, ' ')
+    .replace(END_DATE_TAG_RE, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
@@ -188,16 +191,18 @@ export function encodeDetailedWorkNotes(notesList: string[]): string {
 
 export interface ParsedSpecialEventTravelMeta {
   oneWayDistanceKm: number | null;
+  endDate: string | null;
   cleanNotes: string;
 }
 
 /**
- * Extracts optional one-way distance in km ([DIST_KM:x]) stored inside SpecialEventMaster.notes
- * when a new/custom village or location is entered during Special Event registration.
+ * Extracts optional one-way distance in km ([DIST_KM:x]) and optional end date ([END_DATE:YYYY-MM-DD])
+ * stored inside SpecialEventMaster.notes without requiring spreadsheet schema changes.
  */
 export function parseSpecialEventTravelMeta(rawNotes: string): ParsedSpecialEventTravelMeta {
   const raw = rawNotes || '';
   let oneWayDistanceKm: number | null = null;
+  let endDate: string | null = null;
 
   const distMatch = /\[DIST_KM:([0-9]+(?:\.[0-9]+)?)\]/i.exec(raw);
   if (distMatch) {
@@ -215,24 +220,40 @@ export function parseSpecialEventTravelMeta(rawNotes: string): ParsedSpecialEven
     }
   }
 
+  const endDateMatch = /\[END_DATE:(\d{4}-\d{2}-\d{2})\]/i.exec(raw);
+  if (endDateMatch) {
+    endDate = endDateMatch[1];
+  }
+
   const cleanNotes = raw
     .replace(DIST_TAG_RE, ' ')
     .replace(ENTRY_KM_TAG_RE, ' ')
+    .replace(END_DATE_TAG_RE, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  return { oneWayDistanceKm, cleanNotes };
+  return { oneWayDistanceKm, endDate, cleanNotes };
 }
 
 export function encodeSpecialEventNotesWithTravelMeta(
   cleanNotes: string,
-  oneWayDistanceKm: number | null | undefined
+  oneWayDistanceKm: number | null | undefined,
+  endDate?: string | null,
+  startDate?: string | null
 ): string {
   const base = (cleanNotes || '')
     .replace(DIST_TAG_RE, ' ')
     .replace(ENTRY_KM_TAG_RE, ' ')
+    .replace(END_DATE_TAG_RE, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
+
+  const tags: string[] = [];
+  const trimmedEnd = (endDate || '').trim();
+  const trimmedStart = (startDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedEnd) && (!trimmedStart || trimmedEnd > trimmedStart)) {
+    tags.push(`[END_DATE:${trimmedEnd}]`);
+  }
 
   if (
     oneWayDistanceKm !== null &&
@@ -241,10 +262,11 @@ export function encodeSpecialEventNotesWithTravelMeta(
     oneWayDistanceKm > 0
   ) {
     const normalized = Math.round(oneWayDistanceKm * 10) / 10;
-    const tag = `[DIST_KM:${normalized}]`;
-    return base ? `${base} ${tag}` : tag;
+    tags.push(`[DIST_KM:${normalized}]`);
   }
-  return base;
+
+  if (tags.length === 0) return base;
+  return base ? `${base} ${tags.join(' ')}` : tags.join(' ');
 }
 
 export function encodeEntryTravelOverrideInNotes(

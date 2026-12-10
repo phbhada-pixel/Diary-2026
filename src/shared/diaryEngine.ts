@@ -27,7 +27,7 @@ import {
   isMeetingRuleRecord,
   parseMeetingRuleFromSpecialEvent,
 } from './meetingRules.ts';
-import { extractHeadquarterCities } from './travelMeta.ts';
+import { extractHeadquarterCities, parseSpecialEventTravelMeta } from './travelMeta.ts';
 
 interface GenerateDiaryInput {
   year: number;
@@ -216,11 +216,12 @@ export function generateMonthlyDiary(input: GenerateDiaryInput): MonthlyDiaryDoc
     }
   }
 
-  // Index single-date special events AND separate Settings recurring meeting rules
+  // Index single-date and multi-date special events AND separate Settings recurring meeting rules
   const specialEventByDate = new Map<string, SpecialEventMaster>();
   const targetedMeetingsByDay = new Map<number, MeetingRule[]>();
   const freeDayMeetingRules: MeetingRule[] = [];
-  const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`;
+  const monthStartIso = toIsoDate(year, month, 1);
+  const monthEndIso = toIsoDate(year, month, daysInMonth);
 
   for (const ev of specialEvents) {
     if (isMeetingRuleRecord(ev)) {
@@ -245,8 +246,21 @@ export function generateMonthlyDiary(input: GenerateDiaryInput): MonthlyDiaryDoc
       continue;
     }
 
-    if (ev.date.startsWith(monthPrefix)) {
-      specialEventByDate.set(ev.date, ev);
+    const startDate = String(ev.date || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) continue;
+    const evMeta = parseSpecialEventTravelMeta(ev.notes || '');
+    const endDate =
+      evMeta.endDate && /^\d{4}-\d{2}-\d{2}$/.test(evMeta.endDate) && evMeta.endDate >= startDate
+        ? evMeta.endDate
+        : startDate;
+
+    if (endDate >= monthStartIso && startDate <= monthEndIso) {
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = toIsoDate(year, month, d);
+        if (iso >= startDate && iso <= endDate) {
+          specialEventByDate.set(iso, ev);
+        }
+      }
     }
   }
 
