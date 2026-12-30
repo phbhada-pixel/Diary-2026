@@ -288,12 +288,25 @@ export function resolveDiaryEntryDisplay(
   entry: MonthlyDiaryEntry,
   holidays: GovernmentHolidayMaster[] = []
 ): { toPlace: string; workDescription: string; notes: string; holidayName: string | null } {
-  const cleanNotes = (raw: string): string => {
+  const stripInternalMetaTags = (raw: string): string => {
     if (!raw) return '';
-    const trimmed = raw
+    return raw
       .replace(/\s*\[MODE:[^\]]+\]\s*/gi, ' ')
       .replace(/\s*\[KM:[0-9]+(?:\.[0-9]+)?\]\s*/gi, ' ')
       .replace(/\s*\[DIST_KM:[0-9]+(?:\.[0-9]+)?\]\s*/gi, ' ')
+      .replace(/\s*\[START_DATE:[^\]]+\]\s*/gi, ' ')
+      .replace(/\s*\[END_DATE:[^\]]+\]\s*/gi, ' ')
+      .replace(/\s*\[STAY:[^\]]+\]\s*/gi, ' ')
+      .replace(/\s*\[HQ_ROLE:[^\]]+\]\s*/gi, ' ')
+      .replace(/\s*\[CFG:[^\]]+\]\s*/gi, ' ')
+      .replace(/\s*\(\s*\)\s*/g, ' ')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  };
+
+  const cleanNotes = (raw: string): string => {
+    if (!raw) return '';
+    const trimmed = stripInternalMetaTags(raw)
       .replace(/\s*\(दि\.\s*[^)]*समायोजित\)\s*/gu, '')
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
@@ -301,10 +314,14 @@ export function resolveDiaryEntryDisplay(
     return trimmed;
   };
 
+  const cleanWorkDesc = (raw: string): string => {
+    return stripInternalMetaTags(raw);
+  };
+
   if (entry.isManualEdit) {
     return {
       toPlace: entry.toPlace,
-      workDescription: entry.workDescription,
+      workDescription: cleanWorkDesc(entry.workDescription),
       notes: cleanNotes(entry.notes || ''),
       holidayName: null,
     };
@@ -313,7 +330,7 @@ export function resolveDiaryEntryDisplay(
   if (entry.entryType === 'sunday') {
     return {
       toPlace: 'भादा मुख्यालय',
-      workDescription: entry.workDescription || 'रविवार (साप्ताहिक सुट्टी)',
+      workDescription: cleanWorkDesc(entry.workDescription) || 'रविवार (साप्ताहिक सुट्टी)',
       notes: cleanNotes(entry.notes || ''),
       holidayName: null,
     };
@@ -346,7 +363,7 @@ export function resolveDiaryEntryDisplay(
 
     return {
       toPlace: 'भादा मुख्यालय',
-      workDescription: meta.workDescription,
+      workDescription: cleanWorkDesc(meta.workDescription),
       notes: cleanNotes(entry.notes || ''),
       holidayName: isGenericHolidayName(meta.name) ? null : meta.name,
     };
@@ -356,12 +373,12 @@ export function resolveDiaryEntryDisplay(
     const cleanedPlace = (entry.toPlace || '')
       .replace(/\s*\(\s*उपकेंद्र[^)]*\)\s*$/u, '')
       .trim();
-    const cleanedDesc = (entry.workDescription || '')
+    const cleanedDesc = cleanWorkDesc(entry.workDescription || '')
       .replace(/\s*\(दि\.\s*[^)]*समायोजित\)\s*$/u, '')
       .trim();
     return {
       toPlace: cleanedPlace || entry.toPlace,
-      workDescription: cleanedDesc || entry.workDescription,
+      workDescription: cleanedDesc || cleanWorkDesc(entry.workDescription),
       notes: cleanNotes(entry.notes || ''),
       holidayName: null,
     };
@@ -369,7 +386,7 @@ export function resolveDiaryEntryDisplay(
 
   return {
     toPlace: entry.toPlace,
-    workDescription: entry.workDescription,
+    workDescription: cleanWorkDesc(entry.workDescription),
     notes: cleanNotes(entry.notes || ''),
     holidayName: null,
   };
